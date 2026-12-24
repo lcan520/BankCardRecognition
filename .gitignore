@@ -1,33 +1,39 @@
+# OS & Editor
 .DS_Store
-node_modules
-/dist
-
-
-
-# local env files
-.env.local
-.env.*.local
-
-# Log files
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# Editor directories and files
-.idea
-.vscode
+Thumbs.db
+.idea/
+.vscode/
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw*
-*.jpg
-build/env.js
 
-.git
-.ipynb_checkpoints
-/logs
-*.png
-tensorflow/train_images
-tensorflow/train_saver
+# Frontend (Vue 3 + Vite)
+node_modules/
+client/dist/
+client/.env.local
+client/.env.*.local
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
 
+# Python & ML
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+logs/
+logs_tf2/
+ml/dataset/
+server/models/*.keras
+server/models/*.h5
+server/models/*.pb
+server/models/saved_model*/
+!ml/test_images/*.bmp
+!client/public/samples/*.png
+
+# Legacy Java build
+legacy/server-java/target/

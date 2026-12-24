@@ -1,30 +1,19 @@
-# client
+# BankCard Studio — Frontend Client (Vue 3 + Vite + TypeScript)
 
-> bankcardrecognition client
+基于 **Vue 3 + Vite 6 + TypeScript** 重新设计的现代金融科技风银行卡号识别客户端工作台。
 
-## Build Setup
+## 功能特性
+- **整卡识别 / 单数字切片双模式**：支持拖拽上传、点击选图、`Ctrl+V` 剪贴板粘贴截图
+- **内置可交互样例**：3 张动态生成银行卡示例 + 6 张项目真实 `24×24` 银行卡数字切片
+- **银行卡可视化结果**：动态发卡组织卡片预览（银联 / Visa / 万事达 / 运通 / JCB）、4 位分组排版、实时 **Luhn 校验**、一键复制卡号
+- **人工逐位纠偏 + Top-3 候选切换**：低置信度数字自动高亮提醒，支持键盘修改或点击 Top-3 候选一键替换并实时重算 Luhn 校验
+- **在线 / 离线无缝切换**：自动探测本地 FastAPI 后端状态，未启动后端时自动进入演示模式，启动后一键切至实时推理
 
-``` bash
-# install dependencies
+## 本地运行
+
+```bash
+cd client
 npm install
-
-# serve with hot reload at localhost:8080
-npm run dev
-
-# build for production with minification
-npm run build
-
-# build for production and view the bundle analyzer report
-npm run build --report
-
-# run unit tests
-npm run unit
-
-# run e2e tests
-npm run e2e
-
-# run all tests
-npm test
+npm run dev      # 默认访问 http://127.0.0.1:5173（自动代理 /api -> http://127.0.0.1:8000）
+npm run build    # TypeScript 类型检查 + 生产构建
 ```
-
-For a detailed explanation on how things work, check out the [guide](http://vuejs-templates.github.io/webpack/) and [docs for vue-loader](http://vuejs.github.io/vue-loader).
