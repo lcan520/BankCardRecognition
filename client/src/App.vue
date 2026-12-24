@@ -225,7 +225,7 @@ onMounted(async () => {
 
         <div class="topbar-actions">
           <span v-if="health && health.modelLoaded" class="pill pill-success">
-            <span class="dot dot-green" /> 后端已连接 · 模型就绪
+            <span class="dot dot-green" /> 后端已连接 · {{ health.detectorLoaded ? 'DL检测器 + v3模型就绪' : 'v3模型就绪' }}
           </span>
           <span v-else-if="health && !health.modelLoaded" class="pill pill-warn" title="后端服务运行中，但未在 server/models/ 检测到 .keras 权重">
             <span class="dot dot-amber" /> 后端在线 · 待放入模型权重
@@ -270,23 +270,23 @@ onMounted(async () => {
           />
 
           <div class="panel info-card">
-            <h3 class="info-title">模型与数据基准（v2）</h3>
+            <h3 class="info-title">模型与检测器基准（v3_clean）</h3>
             <div class="kpi-grid">
               <div class="kpi">
-                <span class="kpi-val mono">91.33%</span>
-                <span class="kpi-label">真实全量测试精度</span>
+                <span class="kpi-val mono">96.88%</span>
+                <span class="kpi-label">零泄漏干净测试精度</span>
               </div>
               <div class="kpi">
-                <span class="kpi-val mono">37,204</span>
-                <span class="kpi-label">v2 均衡训练样本</span>
+                <span class="kpi-val mono">38,930</span>
+                <span class="kpi-label">v3_clean ISO 样本</span>
               </div>
               <div class="kpi">
-                <span class="kpi-val mono">1.17 MB</span>
-                <span class="kpi-label">3-Block CNN 参数</span>
+                <span class="kpi-val mono">DL + CNN</span>
+                <span class="kpi-label">深度学习双阶段管线</span>
               </div>
             </div>
             <p class="info-foot">
-              提示：实时推理需运行 <code>uvicorn app.main:app --port 8000</code> 并将 <code>best_model_v2.keras</code> 放入 <code>server/models/</code>。未启动后端时可直接点击内置样例体验完整工作流。
+              提示：实时推理需运行 <code>uvicorn app.main:app --port 8000</code> 并将 <code>best_model_v3_ensemble.keras</code> 与 <code>card_number_detector_v1.keras</code> 放入 <code>server/models/</code>。未启动后端时可直接点击内置样例体验完整工作流。
             </p>
           </div>
         </div>

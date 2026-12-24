@@ -5,9 +5,10 @@ from __future__ import annotations
 import time
 from typing import Any, Dict
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
+from .card_detector import CardNumberDetector
 from .card_meta import detect_issuer, format_card_number, luhn_check
 from .card_segmenter import decode_upload_image, prepare_single_digit, segment_bank_card
 from .config import get_settings
@@ -16,11 +17,12 @@ from .predictor import DigitPredictor
 
 settings = get_settings()
 predictor = DigitPredictor(settings.model_path)
+card_detector = CardNumberDetector(settings.detector_path)
 
 app = FastAPI(
     title="BankCardRecognition API",
-    version="2.0.0",
-    description="Cross-platform OpenCV + TensorFlow 2.x / Keras bank card number recognition service.",
+    version="2.1.0",
+    description="Cross-platform Deep-Learning Card Detector + TF 2.x / Keras bank card number recognition service.",
 )
 
 app.add_middleware(
@@ -47,17 +49,29 @@ async def _read_image_bytes(file: UploadFile) -> bytes:
 
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
+    active_detector = (
+        "dl_unet_fpn"
+        if (settings.detector_mode != "opencv" and card_detector.is_loaded)
+        else "opencv_classic"
+    )
     return {
         "status": "ok",
-        "version": "2.0.0",
+        "version": "2.1.0",
         "modelLoaded": predictor.is_loaded,
         "modelPath": str(predictor.model_path) if predictor.model_path else None,
         "loadError": predictor.load_error,
+        "detectorLoaded": card_detector.is_loaded,
+        "detectorPath": str(card_detector.model_path) if card_detector.model_path else None,
+        "detectorBackend": active_detector,
+        "detectorLoadError": card_detector.load_error,
     }
 
 
 @app.post("/api/recognize/card")
-async def recognize_card(file: UploadFile = File(...)) -> Dict[str, Any]:
+async def recognize_card(
+    file: UploadFile = File(...),
+    detector: str | None = Query(default=None, description="auto | dl | opencv"),
+) -> Dict[str, Any]:
     t0 = time.perf_counter()
     raw = await _read_image_bytes(file)
     try:
@@ -65,11 +79,22 @@ async def recognize_card(file: UploadFile = File(...)) -> Dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    seg = segment_bank_card(img_bgr, input_size=settings.input_size)
+    mode = (
+        detector.lower()
+        if isinstance(detector, str) and detector.lower() in {"auto", "dl", "opencv"}
+        else settings.detector_mode
+    )
+    seg = segment_bank_card(
+        img_bgr,
+        input_size=settings.input_size,
+        detector=card_detector,
+        detector_mode=mode,
+    )
     if not seg.digits:
         return {
             "success": False,
             "mode": "card",
+            "detectorBackend": seg.detector_backend,
             "message": "未能检测到清晰的银行卡号区域，请确保卡面水平、光线充足且无强反光。",
             "annotatedCardImage": seg.annotated_card_base64,
             "latencyMs": round((time.perf_counter() - t0) * 1000, 1),
@@ -100,6 +125,7 @@ async def recognize_card(file: UploadFile = File(...)) -> Dict[str, Any]:
     return {
         "success": True,
         "mode": "card",
+        "detectorBackend": seg.detector_backend,
         "cardNumber": card_number,
         "formattedNumber": format_card_number(card_number),
         "luhnValid": luhn_check(card_number),
@@ -156,7 +182,7 @@ async def recognize_digit(file: UploadFile = File(...)) -> Dict[str, Any]:
 @app.post("/recognition")
 async def legacy_recognition(file: UploadFile = File(...)) -> Dict[str, Any]:
     """Backward-compatible endpoint matching the 2019 Spring Boot JSON contract."""
-    res = await recognize_card(file)
+    res = await recognize_card(file, detector=None)
     if not res.get("success"):
         return {"success": False, "code": 500805, "message": res.get("message", "识别失败"), "data": {}}
     char_list = [

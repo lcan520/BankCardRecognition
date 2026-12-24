@@ -24,6 +24,7 @@ export interface CardIssuer {
 export interface RecognitionResponse {
   success: boolean
   mode: RecognitionMode
+  detectorBackend?: 'dl_unet_fpn' | 'opencv_classic' | string
   message?: string
   cardNumber: string
   formattedNumber: string
@@ -44,6 +45,10 @@ export interface HealthResponse {
   modelLoaded: boolean
   modelPath: string | null
   loadError?: string | null
+  detectorLoaded?: boolean
+  detectorPath?: string | null
+  detectorBackend?: 'dl_unet_fpn' | 'opencv_classic' | string
+  detectorLoadError?: string | null
 }
 
 export interface HistoryItem {

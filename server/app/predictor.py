@@ -42,8 +42,8 @@ class DigitPredictor:
             return []
         if self._model is None:
             raise RuntimeError(
-                "尚未加载 TF 2.x 识别模型。请将训练生成的 best_model_v2.keras 放入 server/models/ 目录，"
-                "或通过环境变量 BANKCARD_MODEL_PATH 指定模型路径。"
+                "尚未加载 TF 2.x 识别模型。请将训练生成的 best_model_v3_ensemble.keras（或 best_model_v3.keras / best_model_v2.keras）"
+                "放入 server/models/ 目录，或通过环境变量 BANKCARD_MODEL_PATH 指定模型路径。"
             )
 
         # Model includes Rescaling(1./127.5, offset=-1.0), so pass raw [0, 255] float32 directly

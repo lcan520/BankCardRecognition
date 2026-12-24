@@ -10,3 +10,6 @@
 - `RecognitionService.java`：移除重复调用两次 `correctImage()` DLL 的问题、删除 JDK 11+ 已移除的无效导入 `com.sun.org.apache.bcel.internal.classfile.Code`、自动创建预览图输出目录。
 - `ImageUtils.java`：修复颜色空间转换后新建的 `BufferedImage` 被丢弃未生效的 Bug。
 - `RecognitionController.java`：补全空文件与无后缀校验，并在 `finally` 中清理临时文件。
+
+## 编译说明
+`pom.xml` 中依赖的 `com.google:opencv:3.3.0` 不在 Maven Central / 阿里云公共仓库中（2019 年原环境需手工 `mvn install:install-file` 安装到本地 `.m2` 仓库），因此新环境直接运行 `mvn test-compile` 会报依赖解析失败；新部署请直接使用根目录 `server/` 下的跨平台 FastAPI + OpenCV 后端。
