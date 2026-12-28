@@ -85,10 +85,15 @@ class BackendE2ETestCase(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertEqual(body["status"], "ok")
-        self.assertEqual(body["version"], "2.1.0")
+        self.assertEqual(body["version"], "2.2.0")
         self.assertIn("modelLoaded", body)
+        self.assertIn("modelRuntime", body)
+        self.assertIn("ttaEnabled", body)
+        self.assertIn("luhnAutocorrectEnabled", body)
         self.assertIn("detectorLoaded", body)
         self.assertIn("detectorBackend", body)
+        self.assertIn("detectorRuntime", body)
+        self.assertIn("stripDetectorLoaded", body)
 
     def test_02_segmenter_bank_card_variants(self) -> None:
         cases = [
@@ -267,6 +272,9 @@ class BackendE2ETestCase(unittest.TestCase):
         self.assertTrue(body["success"], body)
         self.assertEqual(body["detectorBackend"], "dl_unet_fpn")
         self.assertEqual(body["digitCount"], 19)
+        self.assertIn("rawCardNumber", body)
+        self.assertIn("autoCorrected", body)
+        self.assertIn("modelRuntime", body)
         if predictor.is_loaded:
             self.assertEqual(body["cardNumber"], "6222021001123456789")
 

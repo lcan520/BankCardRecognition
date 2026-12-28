@@ -27,6 +27,16 @@ export function formatCardNumber(cardNumber: string): string {
   return digits.replace(/(.{4})/g, '$1 ').trim()
 }
 
+export function maskCardNumber(cardNumber: string): string {
+  const digits = cleanDigits(cardNumber)
+  if (digits.length <= 8) return formatCardNumber(digits)
+  const masked = digits.slice(0, 4) + '*'.repeat(digits.length - 8) + digits.slice(-4)
+  if (digits.length === 15 && (digits.startsWith('34') || digits.startsWith('37'))) {
+    return `${masked.slice(0, 4)} ${masked.slice(4, 10)} ${masked.slice(10)}`
+  }
+  return masked.replace(/(.{4})/g, '$1 ').trim()
+}
+
 export function detectIssuer(cardNumber: string): CardIssuer {
   const digits = cleanDigits(cardNumber)
   if (!digits) return { code: 'unknown', name: '未识别发卡组织', en: 'Unknown' }

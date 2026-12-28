@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { RecognitionResponse } from '@/types/recognition'
-import { detectIssuer, formatCardNumber, luhnCheck } from '@/utils/cardUtils'
+import { detectIssuer, formatCardNumber, luhnCheck, maskCardNumber } from '@/utils/cardUtils'
 
 const props = defineProps<{
   result: RecognitionResponse
@@ -14,11 +14,26 @@ const emit = defineEmits<{
 }>()
 
 const copied = ref(false)
+const privacyMasked = ref(true)
 
 const currentNumber = computed(() => props.result.digits.map((d) => d.digit).join(''))
 const formatted = computed(() =>
   props.result.mode === 'card' ? formatCardNumber(currentNumber.value) : currentNumber.value
 )
+const displayNumber = computed(() =>
+  props.result.mode === 'card' && privacyMasked.value
+    ? maskCardNumber(currentNumber.value)
+    : formatted.value
+)
+const detectorLabel = computed(() => {
+  if (props.result.mode !== 'card') return ''
+  return props.result.detectorBackend === 'dl_unet_fpn' ? 'DL FPN 检测器' : 'OpenCV 分割'
+})
+const runtimeLabel = computed(() => {
+  if (props.result.isDemo) return '演示数据'
+  if (props.result.modelRuntime === 'onnxruntime') return 'ONNX Runtime 实时推理'
+  return 'TF 2.x 实时推理'
+})
 const liveLuhn = computed(() =>
   props.result.mode === 'card' ? luhnCheck(currentNumber.value) : null
 )
@@ -60,7 +75,7 @@ async function copyCardNumber() {
     document.body.removeChild(el)
   }
   copied.value = true
-  emit('copy-success', value)
+  emit('copy-success', props.result.mode === 'card' ? maskCardNumber(value) : value)
   window.setTimeout(() => {
     copied.value = false
   }, 1800)
@@ -85,7 +100,11 @@ function onDigitInput(idx: number, ev: Event) {
         <div class="title-row">
           <h2 class="section-title">识别结果</h2>
           <span v-if="props.result.isDemo" class="pill pill-warn">演示数据</span>
-          <span v-else class="pill pill-brand">TF 2.x 实时推理</span>
+          <span v-else class="pill pill-brand">{{ runtimeLabel }}</span>
+          <span v-if="!props.result.isDemo && detectorLabel" class="pill pill-neutral">{{ detectorLabel }}</span>
+          <span v-if="props.result.autoCorrected" class="pill pill-success">
+            Luhn 自动纠偏 {{ props.result.autoCorrectedIndices?.length || 1 }} 位
+          </span>
           <span v-if="hasManualEdits" class="pill pill-neutral">已人工纠偏</span>
         </div>
         <p class="meta-line">
@@ -96,6 +115,15 @@ function onDigitInput(idx: number, ev: Event) {
       </div>
 
       <div class="action-group">
+        <button
+          v-if="props.result.mode === 'card'"
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :title="privacyMasked ? '点击显示完整卡号' : '点击隐藏中间数字'"
+          @click="privacyMasked = !privacyMasked"
+        >
+          {{ privacyMasked ? '显示明文' : '隐藏脱敏' }}
+        </button>
         <button v-if="hasManualEdits" type="button" class="btn btn-ghost btn-sm" @click="emit('reset-edits')">
           恢复原始识别
         </button>
@@ -126,7 +154,7 @@ function onDigitInput(idx: number, ev: Event) {
       </div>
 
       <div class="vc-number mono" :class="{ single: props.result.mode === 'digit' }">
-        {{ formatted || '—' }}
+        {{ displayNumber || '—' }}
       </div>
 
       <div class="vc-bottom">
@@ -140,7 +168,9 @@ function onDigitInput(idx: number, ev: Event) {
           </span>
           <span v-else class="vc-status ok">单字符 CNN 分类完成</span>
         </div>
-        <span class="vc-model mono">CNN v2 · 24×24×3</span>
+        <span class="vc-model mono">
+          CNN v3{{ props.result.ttaEnabled ? ' · TTA' : '' }} · 24×24×3
+        </span>
       </div>
     </div>
 
@@ -160,9 +190,11 @@ function onDigitInput(idx: number, ev: Event) {
             class="digit-slot mono"
             :class="{
               low: item.confidence < 0.85,
+              autocorrected: Boolean(item.autoCorrected),
               edited: item.originalDigit !== undefined && item.digit !== item.originalDigit
             }"
             :value="item.digit"
+            :title="item.autoCorrected ? `Luhn 自动纠偏：原始预测 ${item.rawDigit} → ${item.digit}` : undefined"
             :aria-label="`第 ${idx + 1} 位数字`"
             @input="onDigitInput(idx, $event)"
             @focus="($event.target as HTMLInputElement).select()"
@@ -390,6 +422,12 @@ function onDigitInput(idx: number, ev: Event) {
 .digit-slot.low {
   border-color: var(--warn);
   background: var(--warn-soft);
+}
+
+.digit-slot.autocorrected {
+  border-color: var(--success);
+  background: #ecfdf5;
+  color: #047857;
 }
 
 .digit-slot.edited {

@@ -6,6 +6,7 @@ import DigitBreakdown from '@/components/DigitBreakdown.vue'
 import HistoryPanel from '@/components/HistoryPanel.vue'
 import { fetchHealth, recognizeImage } from '@/api/recognition'
 import type {
+  DetectorMode,
   HealthResponse,
   HistoryItem,
   RecognitionMode,
@@ -14,14 +15,16 @@ import type {
 import {
   buildDemoCardResult,
   buildDemoDigitResult,
+  maskCardNumber,
   renderSampleCardDataUrl,
   SAMPLE_CARDS,
   type SampleCardPreset
 } from '@/utils/cardUtils'
 
-const HISTORY_STORAGE_KEY = 'bankcard_studio_history_v2'
+const HISTORY_STORAGE_KEY = 'bankcard_studio_history_v3_masked'
 
 const mode = ref<RecognitionMode>('card')
+const detectorMode = ref<DetectorMode>('auto')
 const health = ref<HealthResponse | null>(null)
 const forceDemoMode = ref(false)
 
@@ -68,22 +71,26 @@ function loadHistory() {
 }
 
 function pushHistory(res: RecognitionResponse) {
+  const masked = res.mode === 'card' ? maskCardNumber(res.cardNumber) : res.formattedNumber
   const item: HistoryItem = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     timestamp: Date.now(),
     mode: res.mode,
-    cardNumber: res.cardNumber,
-    formattedNumber: res.formattedNumber,
+    maskedNumber: masked,
+    formattedNumber: masked,
     issuer: res.issuer,
     luhnValid: res.luhnValid,
     averageConfidence: res.averageConfidence,
     digitCount: res.digitCount,
     isDemo: Boolean(res.isDemo),
+    detectorBackend: res.detectorBackend,
     result: JSON.parse(JSON.stringify(res)) as RecognitionResponse
   }
   history.value = [item, ...history.value].slice(0, 12)
   try {
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history.value))
+    // Privacy: only persist masked card metadata to localStorage (never full PAN or raw card images)
+    const sanitized = history.value.map(({ result: _omit, ...safeMeta }) => safeMeta)
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(sanitized))
   } catch {
     // ignore storage quota errors
   }
@@ -155,10 +162,10 @@ async function runRecognize() {
   errorMessage.value = ''
   try {
     if (!isDemoMode.value && selectedFile.value) {
-      const res = await recognizeImage(selectedFile.value, mode.value)
+      const res = await recognizeImage(selectedFile.value, mode.value, detectorMode.value)
       result.value = res
       pushHistory(res)
-      showToast('识别完成')
+      showToast(res.autoCorrected ? '识别完成（已启用 Luhn 自动纠偏）' : '识别完成')
     } else {
       await new Promise((r) => window.setTimeout(r, 280))
       let demoRes: RecognitionResponse
@@ -194,8 +201,9 @@ function handleResetEdits() {
 }
 
 function handleRestoreHistory(item: HistoryItem) {
+  if (!item.result) return
   result.value = JSON.parse(JSON.stringify(item.result)) as RecognitionResponse
-  showToast(`已载入历史记录：${item.formattedNumber}`)
+  showToast(`已载入历史记录：${item.maskedNumber}`)
 }
 
 onMounted(async () => {
@@ -225,14 +233,25 @@ onMounted(async () => {
 
         <div class="topbar-actions">
           <span v-if="health && health.modelLoaded" class="pill pill-success">
-            <span class="dot dot-green" /> 后端已连接 · {{ health.detectorLoaded ? 'DL检测器 + v3模型就绪' : 'v3模型就绪' }}
+            <span class="dot dot-green" /> 后端已连接 ·
+            {{ health.detectorLoaded ? 'DL检测器 + v3模型' : 'v3模型' }}
+            {{ health.modelRuntime === 'onnxruntime' ? '(ONNX)' : '(TF2)' }}
           </span>
-          <span v-else-if="health && !health.modelLoaded" class="pill pill-warn" title="后端服务运行中，但未在 server/models/ 检测到 .keras 权重">
+          <span v-else-if="health && !health.modelLoaded" class="pill pill-warn" title="后端服务运行中，但未在 server/models/ 检测到 .onnx / .keras 权重">
             <span class="dot dot-amber" /> 后端在线 · 待放入模型权重
           </span>
           <span v-else class="pill pill-neutral" title="未检测到本地 FastAPI 后端（localhost:8000），已自动启用离线演示模式">
             <span class="dot dot-slate" /> 离线演示模式
           </span>
+
+          <label v-if="isBackendReady && !forceDemoMode && mode === 'card'" class="detector-select-wrap">
+            <span>检测引擎</span>
+            <select v-model="detectorMode" class="detector-select" aria-label="选择卡号检测引擎">
+              <option value="auto">自动 (DL 优先)</option>
+              <option value="dl">仅 DL 检测器</option>
+              <option value="opencv">仅 OpenCV</option>
+            </select>
+          </label>
 
           <button
             v-if="isBackendReady"
@@ -405,6 +424,28 @@ onMounted(async () => {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.detector-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.detector-select {
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  outline: none;
+  cursor: pointer;
 }
 
 .dot {

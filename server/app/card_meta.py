@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import re
+from typing import Any, Dict, List, Tuple
 
 
 def clean_digits(raw: str) -> str:
@@ -23,6 +25,99 @@ def luhn_check(card_number: str) -> bool:
                 n -= 9
         total += n
     return total % 10 == 0
+
+
+def luhn_autocorrect(
+    preds: List[Dict[str, Any]],
+    max_edits: int = 2,
+    min_alt_prob: float = 0.15,
+    max_top1_conf_to_edit: float = 0.72,
+    min_alt_ratio: float = 0.30,
+) -> Tuple[str, List[int], bool]:
+    """
+    Use Luhn mod-10 + Top-3 joint log-probability decoding to auto-correct 1-2 genuinely uncertain digits.
+
+    Safety guard: never overwrites a high-confidence digit (>= max_top1_conf_to_edit) or substitutes a
+    tiny residual candidate (< min_alt_prob or < min_alt_ratio * top1_conf), preventing corruption of
+    non-Luhn promotional/demo card numbers.
+
+    Returns:
+        (final_card_number, corrected_indices, was_corrected)
+    """
+    raw = "".join(str(p.get("digit", "")) for p in preds)
+    n = len(preds)
+    if n < 12 or n > 19 or luhn_check(raw):
+        return raw, [], False
+
+    base_digits = [str(p["digit"]) for p in preds]
+    base_probs = [max(float(p.get("confidence", 0.01)), 1e-6) for p in preds]
+    base_logp = sum(math.log(p) for p in base_probs)
+
+    # Only allow edits at genuinely uncertain positions with a credible runner-up
+    alts: List[List[Tuple[str, float]]] = []
+    for i, p in enumerate(preds):
+        top1_d = base_digits[i]
+        top1_c = base_probs[i]
+        pos_alts: List[Tuple[str, float]] = []
+        if top1_c < max_top1_conf_to_edit:
+            for cand in p.get("top3", []):
+                cd = str(cand.get("digit", ""))
+                cc = float(cand.get("confidence", 0.0))
+                if cd and cd != top1_d and cc >= min_alt_prob and (cc / top1_c) >= min_alt_ratio:
+                    pos_alts.append((cd, cc))
+        alts.append(pos_alts)
+
+    # 1) Try 1-digit Luhn-valid substitutions across uncertain positions
+    best_1: Tuple[float, str, List[int]] | None = None
+    for i in range(n):
+        for cd, cc in alts[i]:
+            cand_digits = base_digits.copy()
+            cand_digits[i] = cd
+            cand_num = "".join(cand_digits)
+            if not luhn_check(cand_num):
+                continue
+            issuer_bonus = 0.35 if detect_issuer(cand_num)["code"] not in {"unknown", "other"} else 0.0
+            score = base_logp - math.log(base_probs[i]) + math.log(max(cc, 1e-6)) + issuer_bonus
+            if best_1 is None or score > best_1[0]:
+                best_1 = (score, cand_num, [i])
+
+    if best_1 is not None:
+        return best_1[1], best_1[2], True
+
+    # 2) Try 2-digit substitutions strictly among the 5 most uncertain positions
+    if max_edits >= 2:
+        uncertain = sorted(
+            [i for i in range(n) if base_probs[i] < max_top1_conf_to_edit and alts[i]],
+            key=lambda i: base_probs[i],
+        )[:5]
+        best_2: Tuple[float, str, List[int]] | None = None
+        for a_idx in range(len(uncertain)):
+            i = uncertain[a_idx]
+            for b_idx in range(a_idx + 1, len(uncertain)):
+                j = uncertain[b_idx]
+                for d1, c1 in alts[i]:
+                    for d2, c2 in alts[j]:
+                        cand_digits = base_digits.copy()
+                        cand_digits[i] = d1
+                        cand_digits[j] = d2
+                        cand_num = "".join(cand_digits)
+                        if not luhn_check(cand_num):
+                            continue
+                        issuer_bonus = 0.35 if detect_issuer(cand_num)["code"] not in {"unknown", "other"} else 0.0
+                        score = (
+                            base_logp
+                            - math.log(base_probs[i])
+                            - math.log(base_probs[j])
+                            + math.log(max(c1, 1e-6))
+                            + math.log(max(c2, 1e-6))
+                            + issuer_bonus
+                        )
+                        if best_2 is None or score > best_2[0]:
+                            best_2 = (score, cand_num, [i, j])
+        if best_2 is not None:
+            return best_2[1], best_2[2], True
+
+    return raw, [], False
 
 
 def format_card_number(card_number: str) -> str:

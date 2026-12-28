@@ -1,0 +1,26 @@
+services:
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: bankcard-server
+    ports:
+      - "8000:8000"
+    environment:
+      - BANKCARD_DETECTOR_MODE=auto
+      - BANKCARD_USE_TTA=1
+      - BANKCARD_LUHN_AUTOCORRECT=1
+    volumes:
+      - ./server/models:/app/models:ro
+    restart: unless-stopped
+
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: bankcard-client
+    depends_on:
+      - server
+    ports:
+      - "8080:80"
+    restart: unless-stopped

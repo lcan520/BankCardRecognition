@@ -453,11 +453,20 @@ def segment_bank_card(
     digits: List[SegmentedDigit] = []
     strip_tiles: List[np.ndarray] = []
 
-    for x, y, bw, bh in boxes[:20]:
+    use_boxes = boxes[:20]
+    centers_x = [b[0] + 0.5 * b[2] for b in use_boxes]
+    for idx_b, (x, y, bw, bh) in enumerate(use_boxes):
         pad_x = max(1, int(round(bw * 0.08)))
         pad_y = max(1, int(round(bh * 0.08)))
         x0, y0 = max(0, x - pad_x), max(0, y - pad_y)
         x1, y1 = min(cw, x + bw + pad_x), min(ch, y + bh + pad_y)
+        # Never pad horizontally across the Voronoi midpoint into an adjacent digit's strokes!
+        if idx_b > 0:
+            left_vor = int(round(0.5 * (centers_x[idx_b - 1] + centers_x[idx_b])))
+            x0 = max(x0, min(x, left_vor))
+        if idx_b < len(use_boxes) - 1:
+            right_vor = int(round(0.5 * (centers_x[idx_b] + centers_x[idx_b + 1])))
+            x1 = min(x1, max(x + bw, right_vor))
         crop_bgr = card_bgr[y0:y1, x0:x1]
         if crop_bgr.size == 0:
             continue

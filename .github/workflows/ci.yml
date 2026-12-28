@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  backend:
+    name: Backend & ML Checks (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: server/requirements-onnx.txt
+
+      - name: Install lightweight ONNX inference & test deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r server/requirements-onnx.txt pytest httpx
+
+      - name: Compile-check Python modules & ML scripts
+        run: |
+          python -m py_compile server/app/*.py ml/scripts/*.py
+
+      - name: Run unit & E2E tests
+        run: |
+          pytest server/tests -v
+
+  frontend:
+    name: Frontend Typecheck, Build & Audit (Node 22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check & production build
+        run: npm run build
+
+      - name: Security audit (moderate+)
+        run: npm audit --audit-level=moderate

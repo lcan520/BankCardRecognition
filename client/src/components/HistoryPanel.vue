@@ -22,6 +22,7 @@ function formatTime(ts: number): string {
       <div class="title-wrap">
         <h3 class="section-title">最近识别记录</h3>
         <span class="pill pill-neutral mono">{{ props.items.length }}</span>
+        <span class="pill pill-success">本地已脱敏</span>
       </div>
       <button v-if="props.items.length > 0" type="button" class="btn btn-ghost btn-sm" @click="emit('clear')">
         清空记录
@@ -38,14 +39,17 @@ function formatTime(ts: number): string {
         :key="item.id"
         type="button"
         class="history-row"
-        @click="emit('select', item)"
+        :disabled="!item.result"
+        :title="item.result ? '点击载入本次识别详情' : '历史脱敏摘要（刷新页面后不保留完整原图与明文卡号）'"
+        @click="item.result && emit('select', item)"
       >
         <div class="hr-main">
-          <span class="hr-num mono">{{ item.formattedNumber }}</span>
+          <span class="hr-num mono">{{ item.maskedNumber || item.formattedNumber }}</span>
           <div class="hr-tags">
             <span class="pill pill-neutral">{{ item.issuer.name }}</span>
             <span v-if="item.luhnValid === true" class="pill pill-success">Luhn 通过</span>
             <span v-else-if="item.luhnValid === false" class="pill pill-danger">Luhn 异常</span>
+            <span v-if="item.detectorBackend === 'dl_unet_fpn'" class="pill pill-brand">DL</span>
             <span v-if="item.isDemo" class="pill pill-warn">演示</span>
           </div>
         </div>

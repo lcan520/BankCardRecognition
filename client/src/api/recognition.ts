@@ -1,4 +1,4 @@
-import type { HealthResponse, RecognitionMode, RecognitionResponse } from '@/types/recognition'
+import type { DetectorMode, HealthResponse, RecognitionMode, RecognitionResponse } from '@/types/recognition'
 
 export async function fetchHealth(): Promise<HealthResponse | null> {
   try {
@@ -15,9 +15,13 @@ export async function fetchHealth(): Promise<HealthResponse | null> {
 
 export async function recognizeImage(
   file: File,
-  mode: RecognitionMode
+  mode: RecognitionMode,
+  detectorMode: DetectorMode = 'auto'
 ): Promise<RecognitionResponse> {
-  const endpoint = mode === 'card' ? '/api/recognize/card' : '/api/recognize/digit'
+  const endpoint =
+    mode === 'card'
+      ? `/api/recognize/card?detector=${encodeURIComponent(detectorMode)}`
+      : '/api/recognize/digit'
   const form = new FormData()
   form.append('file', file)
 

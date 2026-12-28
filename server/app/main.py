@@ -9,20 +9,20 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from .card_detector import CardNumberDetector
-from .card_meta import detect_issuer, format_card_number, luhn_check
+from .card_meta import detect_issuer, format_card_number, luhn_autocorrect, luhn_check
 from .card_segmenter import decode_upload_image, prepare_single_digit, segment_bank_card
 from .config import get_settings
 from .predictor import DigitPredictor
 
 
 settings = get_settings()
-predictor = DigitPredictor(settings.model_path)
-card_detector = CardNumberDetector(settings.detector_path)
+predictor = DigitPredictor(settings.model_path, use_tta=settings.use_tta)
+card_detector = CardNumberDetector(settings.detector_path, strip_model_path=settings.strip_detector_path)
 
 app = FastAPI(
     title="BankCardRecognition API",
-    version="2.1.0",
-    description="Cross-platform Deep-Learning Card Detector + TF 2.x / Keras bank card number recognition service.",
+    version="2.2.0",
+    description="Cross-platform ONNX/TF2 Deep-Learning Card Detector + Spatial CNN bank card recognition service.",
 )
 
 app.add_middleware(
@@ -56,13 +56,18 @@ def health() -> Dict[str, Any]:
     )
     return {
         "status": "ok",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "modelLoaded": predictor.is_loaded,
         "modelPath": str(predictor.model_path) if predictor.model_path else None,
+        "modelRuntime": predictor.runtime_backend,
+        "ttaEnabled": predictor.use_tta,
+        "luhnAutocorrectEnabled": settings.use_luhn_autocorrect,
         "loadError": predictor.load_error,
         "detectorLoaded": card_detector.is_loaded,
         "detectorPath": str(card_detector.model_path) if card_detector.model_path else None,
         "detectorBackend": active_detector,
+        "detectorRuntime": card_detector.runtime_backend,
+        "stripDetectorLoaded": card_detector.is_strip_loaded,
         "detectorLoadError": card_detector.load_error,
     }
 
@@ -71,6 +76,7 @@ def health() -> Dict[str, Any]:
 async def recognize_card(
     file: UploadFile = File(...),
     detector: str | None = Query(default=None, description="auto | dl | opencv"),
+    autocorrect: bool | None = Query(default=None, description="Enable Luhn Top-K auto-correction"),
 ) -> Dict[str, Any]:
     t0 = time.perf_counter()
     raw = await _read_image_bytes(file)
@@ -105,28 +111,49 @@ async def recognize_card(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    raw_card_number = "".join(p["digit"] for p in preds)
+    do_autocorrect = autocorrect if isinstance(autocorrect, bool) else settings.use_luhn_autocorrect
+    if do_autocorrect:
+        card_number, corrected_indices, was_corrected = luhn_autocorrect(preds)
+    else:
+        card_number, corrected_indices, was_corrected = raw_card_number, [], False
+
+    corrected_set = set(corrected_indices)
     digit_items = []
-    raw_number = []
     for idx, (seg_d, pred) in enumerate(zip(seg.digits, preds)):
-        raw_number.append(pred["digit"])
+        final_digit = card_number[idx] if idx < len(card_number) else pred["digit"]
+        is_fixed = idx in corrected_set and final_digit != pred["digit"]
+        eff_conf = pred["confidence"]
+        if is_fixed:
+            for cand in pred["top3"]:
+                if cand["digit"] == final_digit:
+                    eff_conf = cand["confidence"]
+                    break
         digit_items.append(
             {
                 "index": idx,
-                "digit": pred["digit"],
-                "confidence": pred["confidence"],
+                "digit": final_digit,
+                "rawDigit": pred["digit"],
+                "autoCorrected": is_fixed,
+                "confidence": eff_conf,
                 "top3": pred["top3"],
                 "bbox": list(seg_d.bbox),
                 "cropImage": seg_d.crop_base64,
             }
         )
 
-    card_number = "".join(raw_number)
     avg_conf = sum(d["confidence"] for d in digit_items) / max(len(digit_items), 1)
     return {
         "success": True,
         "mode": "card",
         "detectorBackend": seg.detector_backend,
+        "modelRuntime": predictor.runtime_backend,
+        "detectorRuntime": card_detector.runtime_backend if seg.detector_backend == "dl_unet_fpn" else None,
+        "ttaEnabled": predictor.use_tta,
         "cardNumber": card_number,
+        "rawCardNumber": raw_card_number,
+        "autoCorrected": was_corrected,
+        "autoCorrectedIndices": corrected_indices,
         "formattedNumber": format_card_number(card_number),
         "luhnValid": luhn_check(card_number),
         "issuer": detect_issuer(card_number),
@@ -182,7 +209,7 @@ async def recognize_digit(file: UploadFile = File(...)) -> Dict[str, Any]:
 @app.post("/recognition")
 async def legacy_recognition(file: UploadFile = File(...)) -> Dict[str, Any]:
     """Backward-compatible endpoint matching the 2019 Spring Boot JSON contract."""
-    res = await recognize_card(file, detector=None)
+    res = await recognize_card(file, detector=None, autocorrect=None)
     if not res.get("success"):
         return {"success": False, "code": 500805, "message": res.get("message", "识别失败"), "data": {}}
     char_list = [

@@ -29,6 +29,7 @@ logs/
 logs_tf2/
 ml/dataset/
 server/models/*.keras
+server/models/*.onnx
 server/models/*.h5
 server/models/*.pb
 server/models/saved_model*/
